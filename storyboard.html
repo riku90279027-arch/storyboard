@@ -1,0 +1,166 @@
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>縦スクロール絵コンテ作成</title>
+<style>
+  body { font-family: sans-serif; margin:0; padding:0; background:#f0f0f0; }
+  header { background:#333; color:#fff; padding:10px; text-align:center; }
+  .container { max-width:600px; margin:auto; padding:10px; }
+  .cut-card { background:#fff; margin-bottom:10px; padding:10px; border-radius:5px; position:relative; }
+  .cut-card img { width:100%; max-height:300px; object-fit:contain; border:1px solid #ccc; }
+  .cut-number { position:absolute; top:5px; left:5px; background:#333; color:#fff; padding:2px 5px; border-radius:3px; font-size:12px; }
+  .cut-controls { margin-top:5px; display:flex; flex-wrap:wrap; gap:5px; }
+  .cut-controls input[type=text], .cut-controls input[type=number] { flex:1; padding:5px; font-size:14px; }
+  .buttons { margin:10px 0; display:flex; gap:5px; flex-wrap:wrap; }
+  button { padding:10px; flex:1; font-size:14px; cursor:pointer; }
+  input[type=file] { display:none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>縦スクロール絵コンテ作成</h1>
+</header>
+<div class="container">
+  <div class="buttons">
+    <label><input type="file" id="imageInput" accept="image/*" multiple>画像を追加</label>
+    <button id="newProject">新規プロジェクト</button>
+    <button id="saveProject">プロジェクト保存</button>
+    <button id="loadProject">プロジェクト読み込み</button>
+    <button id="download">PNGでダウンロード</button>
+  </div>
+  <div id="cuts"></div>
+</div>
+
+<script>
+let cuts = [];
+
+function renderCuts() {
+  const container = document.getElementById('cuts');
+  container.innerHTML = '';
+  cuts.forEach((cut, index) => {
+    const card = document.createElement('div');
+    card.className = 'cut-card';
+    card.draggable = true;
+    card.innerHTML = `
+      <div class="cut-number">カット ${index + 1}</div>
+      <img src="${cut.src}" alt="カット画像">
+      <div class="cut-controls">
+        <input type="text" placeholder="メモ" value="${cut.memo}" data-index="${index}" data-field="memo">
+        <input type="number" placeholder="秒数" value="${cut.seconds}" data-index="${index}" data-field="seconds">
+      </div>
+    `;
+    container.appendChild(card);
+
+    card.addEventListener('dragstart', e => {
+      e.dataTransfer.setData('text/plain', index);
+    });
+    card.addEventListener('dragover', e => e.preventDefault());
+    card.addEventListener('drop', e => {
+      const from = e.dataTransfer.getData('text/plain');
+      const to = index;
+      if (from != to) {
+        const temp = cuts[from];
+        cuts.splice(from, 1);
+        cuts.splice(to, 0, temp);
+        renderCuts();
+      }
+    });
+  });
+
+  document.querySelectorAll('.cut-controls input').forEach(input => {
+    input.oninput = e => {
+      const idx = e.target.dataset.index;
+      const field = e.target.dataset.field;
+      cuts[idx][field] = e.target.value;
+    };
+  });
+}
+
+document.getElementById('imageInput').addEventListener('change', e => {
+  const files = Array.from(e.target.files).slice(0, 4 - cuts.length);
+  files.forEach(file => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      cuts.push({ src: reader.result, memo:'', seconds:'' });
+      renderCuts();
+    };
+    reader.readAsDataURL(file);
+  });
+  e.target.value = '';
+});
+
+document.getElementById('newProject').addEventListener('click', () => {
+  if(confirm('本当に新規プロジェクトを作りますか？ 現在の内容は消えます。')) {
+    cuts = [];
+    renderCuts();
+  }
+});
+
+document.getElementById('saveProject').addEventListener('click', () => {
+  const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(cuts));
+  const dlAnchor = document.createElement('a');
+  dlAnchor.setAttribute("href", dataStr);
+  dlAnchor.setAttribute("download", "storyboard.json");
+  dlAnchor.click();
+  alert('プロジェクトを保存しました。
+ダウンロードフォルダやファイルアプリに保存されます。
+後で「プロジェクト読み込み」から再編集できます。');
+});
+
+document.getElementById('loadProject').addEventListener('click', () => {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.json';
+  input.onchange = e => {
+    const file = e.target.files[0];
+    const reader = new FileReader();
+    reader.onload = () => {
+      cuts = JSON.parse(reader.result);
+      renderCuts();
+    };
+    reader.readAsText(file);
+  };
+  input.click();
+});
+
+document.getElementById('download').addEventListener('click', () => {
+  const canvas = document.createElement('canvas');
+  const width = 800;
+  const height = cuts.length * 250;
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, width, height);
+
+  let y = 0;
+  cuts.forEach((cut, index) => {
+    const img = new Image();
+    img.src = cut.src;
+    img.onload = () => {
+      const imgHeight = 200;
+      ctx.drawImage(img, 0, y, width, imgHeight);
+      ctx.fillStyle = '#000';
+      ctx.font = '16px sans-serif';
+      ctx.fillText(`カット ${index+1}`, 5, y+20);
+      ctx.fillText(`メモ: ${cut.memo}`, 5, y+40);
+      ctx.fillText(`秒数: ${cut.seconds}`, 5, y+60);
+
+      y += imgHeight + 10;
+      if(index === cuts.length-1){
+        const link = document.createElement('a');
+        link.download = 'storyboard.png';
+        link.href = canvas.toDataURL('image/png');
+        link.click();
+        alert('絵コンテ画像を保存しました。
+ダウンロードフォルダや写真アプリで確認できます。');
+      }
+    };
+  });
+});
+</script>
+</body>
+</html>
